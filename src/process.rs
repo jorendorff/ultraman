@@ -83,8 +83,14 @@ pub fn build_check_for_child_termination_thread(
                 // Waiting for the end of any one child process
                 let procs2 = Arc::clone(&procs);
                 let procs3 = Arc::clone(&procs);
-                if let Some((_, code)) = check_for_child_termination(procs2, opts.clone()) {
-                    signal::kill_children(procs3, Signal::SIGTERM, code, opts.clone())
+                if let Some((pid, code)) = check_for_child_termination(procs2, opts.clone()) {
+                    signal::kill_children(
+                        procs3,
+                        Signal::SIGTERM,
+                        code,
+                        opts.clone(),
+                        &format!("child process {pid} exited with status {code:?}"),
+                    )
                 }
                 // check_for_child_termination returns immediately, so let's sleep
                 // a little to avoid pegging CPU.
@@ -99,6 +105,18 @@ pub fn check_for_child_termination(
     opts: DisplayOpts,
 ) -> Option<(Pid, i32)> {
     let child_termination_fn = Box::new(move |pid: Pid, message: &str| {
+        log::output(
+            "system",
+            &format!("process {pid} {message}"),
+            None,
+            &LogOpt {
+                is_color: false,
+                padding: opts.padding,
+                is_timestamp: opts.is_timestamp,
+            },
+        );
+
+        let mut found_any = false;
         procs.lock().unwrap().retain(|p| {
             let child_id = p.lock().unwrap().child.id() as i32;
             if Pid::from_raw(child_id) == pid {
@@ -115,9 +133,22 @@ pub fn check_for_child_termination(
                         is_timestamp: opts.is_timestamp,
                     },
                 );
+                found_any = true;
             }
             Pid::from_raw(child_id) != pid
         });
+        if !found_any {
+            log::output(
+                "system",
+                "no matching child processes found",
+                None,
+                &LogOpt {
+                    is_color: false,
+                    padding: opts.padding,
+                    is_timestamp: opts.is_timestamp,
+                },
+            );
+        }
     });
 
     // Waiting for the end of any one child process

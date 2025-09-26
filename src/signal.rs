@@ -61,7 +61,14 @@ fn trap_signal_at_multithred(
                     },
                 );
 
-                terminate_gracefully(procs, Signal::SIGTERM, 1, timeout, opts.clone());
+                terminate_gracefully(
+                    procs,
+                    Signal::SIGTERM,
+                    1,
+                    timeout,
+                    opts.clone(),
+                    "received SIGINT",
+                );
 
                 log::output(
                     "system",
@@ -91,9 +98,10 @@ pub fn terminate_gracefully(
     code: i32,
     timeout: u64,
     opts: DisplayOpts,
+    why: &str,
 ) {
     let procs2 = Arc::clone(&procs);
-    kill_children(procs, signal, code, opts.clone());
+    kill_children(procs, signal, code, opts.clone(), why);
 
     // Wait for all children to stop or until the time comes to kill them all
     let start_time = Instant::now();
@@ -121,7 +129,13 @@ pub fn terminate_gracefully(
         },
     );
 
-    kill_children(procs2, Signal::SIGKILL, 0, opts);
+    kill_children(
+        procs2,
+        Signal::SIGKILL,
+        0,
+        opts,
+        "graceful termination timeout expired",
+    );
 }
 
 pub fn kill_children(
@@ -129,7 +143,19 @@ pub fn kill_children(
     signal: Signal,
     _code: i32,
     opts: DisplayOpts,
+    why: &str,
 ) {
+    log::output(
+        "system",
+        &format!("sending {} to all processes because {why}", signal.as_str()),
+        None,
+        &LogOpt {
+            is_color: false,
+            padding: opts.padding,
+            is_timestamp: opts.is_timestamp,
+        },
+    );
+
     for proc in procs.lock().unwrap().iter() {
         let proc = proc.lock().unwrap();
         let child = &proc.child;
